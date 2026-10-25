@@ -130,12 +130,14 @@ see `--help`) — as used in the Demo and Formats sections.
 With the server connected, hand the agent a prompt and let it list, fetch, and follow
 captures on its own — ideal for the obscure and the long-gone:
 
-- "Poke around space.com's earliest captures and surface something interesting
-  about the space news it led with back then."
-- "X-Files fan sites once filled geocities.com — find a captured one and summarize
-  the fan theories it laid out about the show's conspiracy mythology."
-- "kuro5hin.org ran first-person essays on surviving the dot-com bust, now all 404 —
-  recover one and summarize its story and where the comment thread landed."
+- "Google started at google.stanford.edu. Find its 1998 capture and walk its
+  links to see what it offered."
+- "Yahoo bought GeoCities in 1999. Compare geocities.com's homepage before and
+  after the deal, then find the shutdown notice from 2009."
+- "Enron collapsed in 2001. Find its last annual-report PDF archived on
+  enron.com and summarize what it said about risk."
+- "Find the archived Hacker News guidelines and FAQ from the early years,
+  compare them with the latest capture, and say which rules were added."
 
 ## Formats
 
