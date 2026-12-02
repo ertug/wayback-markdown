@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp.types import CallToolResult, TextContent
 
 from wayback_markdown import mcp_server, render, wayback
 from wayback_markdown.cache import Fetched
@@ -134,8 +135,11 @@ def test_call_tool_surfaces_error_not_crash(monkeypatch):
 def test_call_tool_success_returns_text(monkeypatch):
     monkeypatch.setattr(render, "render_links", lambda url, **kw: "one link")
     result = asyncio.run(mcp_server.server.call_tool("links", {"url": "example.com"}))
+    assert isinstance(result, CallToolResult)
     assert result.is_error is False
-    assert result.content[0].text == "one link"
+    content = result.content[0]
+    assert isinstance(content, TextContent)
+    assert content.text == "one link"
 
 
 # These drive the real render functions (only the network is stubbed), so they

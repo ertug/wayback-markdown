@@ -3,6 +3,8 @@
 import json
 
 import pytest
+from bs4 import BeautifulSoup
+from bs4.element import NavigableString
 
 from wayback_markdown import cache, convert, links, output, wayback
 from wayback_markdown.cache import Fetched
@@ -131,6 +133,75 @@ def test_rewrite_unwraps_noframes_fallback():
     out = links.rewrite_urls(html, "https://example.com/", "20100101")
     assert "&lt;a" not in out
     assert "https://web.archive.org/web/20100101/https://example.com/real" in out
+
+
+def test_rewrite_unwraps_noembed_fallback():
+    html = '<noembed><a href="/x">fallback</a></noembed>'
+    out = links.rewrite_urls(html, "https://example.com/", "20100101")
+    assert "&lt;a" not in out
+    assert "https://web.archive.org/web/20100101/https://example.com/x" in out
+
+
+def test_rewrite_keeps_escaped_text_in_noframes_literal():
+    html = "<noframes>Use &lt;b&gt; for bold</noframes>"
+    out = links.rewrite_urls(html, "https://example.com/", "20100101")
+    assert out == "Use &lt;b&gt; for bold"
+
+
+def _unwrap_built_fallback(monkeypatch, tag_name, kept_raw, body, before="", after=""):
+    # Build each parser's shape by hand: CI's Python only exercises one branch.
+    soup = BeautifulSoup(before, "html.parser")
+    fallback = soup.new_tag(tag_name)
+    soup.append(fallback)
+    if kept_raw:
+        fallback.append(NavigableString(body))
+    else:
+        fallback.append(BeautifulSoup(body, "html.parser"))
+    soup.append(BeautifulSoup(after, "html.parser"))
+    monkeypatch.setitem(links._RAW_TEXT_FALLBACKS, tag_name, kept_raw)
+    links._unwrap_fallbacks(soup)
+    return str(soup)
+
+
+@pytest.mark.parametrize("tag_name", ["noframes", "noembed"])
+@pytest.mark.parametrize("kept_raw", [True, False])
+def test_unwrap_fallbacks_handles_both_parser_behaviors(monkeypatch, kept_raw, tag_name):
+    body = '<a href="/real">content</a> Use &lt;b&gt;'
+    out = _unwrap_built_fallback(monkeypatch, tag_name, kept_raw, body)
+    assert out == '<a href="/real">content</a> Use &lt;b&gt;'
+
+
+@pytest.mark.parametrize("tag_name", ["noframes", "noembed"])
+@pytest.mark.parametrize("kept_raw", [True, False])
+def test_unwrap_fallbacks_flattens_nested_document_wrappers(monkeypatch, kept_raw, tag_name):
+    # A fallback's own <body> must not survive: markitdown converts only the first
+    # <body> it finds, which would drop everything outside the fallback.
+    body = "<html><body><p>fallback</p></body></html>"
+    out = _unwrap_built_fallback(
+        monkeypatch, tag_name, kept_raw, body, before="<p>before</p>", after="<p>after</p>"
+    )
+    assert out == "<p>before</p><p>fallback</p><p>after</p>"
+
+
+def test_noframes_body_keeps_surrounding_content():
+    html = (
+        "<p>before</p><noframes><body><p>fallback</p></body></noframes>"
+        "<noembed><p>after</p></noembed>"
+    )
+    out = links.rewrite_urls(html, "https://example.com/", "20100101")
+    assert convert.html_to_markdown(out) == "before\n\nfallback\n\nafter"
+
+
+def test_frameset_page_converts_noframes_without_title_leak():
+    html = (
+        "<html><head><title>Frames Title</title></head>"
+        '<frameset><frame src="nav.html"></frameset>'
+        '<noframes><body><p>Real <a href="/x">content</a></p></body></noframes></html>'
+    )
+    out = links.rewrite_urls(html, "https://example.com/", "20100101")
+    assert convert.html_to_markdown(out) == (
+        "Real [content](https://web.archive.org/web/20100101/https://example.com/x)"
+    )
 
 
 def test_rewrite_preserves_noscript_markup():

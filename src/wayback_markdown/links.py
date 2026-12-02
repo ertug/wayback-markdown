@@ -74,28 +74,56 @@ def _effective_base(html: str, doc_url: str) -> str:
     return urljoin(doc_url, m.group(1).strip()) if m else doc_url
 
 
-# ``<noframes>`` is a raw-text element: the parser keeps its body as one opaque
-# string, so a frameset's real content otherwise converts to a dump of unparsed
-# tags; re-parsing that string as markup recovers it. (``<noscript>`` is *not*
-# raw-text — bs4 already parses its children into a real tree, so unwrapping it
-# via ``strings`` would flatten that tree to bare text and drop its links.)
-_RAW_TEXT_FALLBACKS = ("noframes",)
+# ``<noframes>`` and ``<noembed>`` hold fallback content markitdown would otherwise
+# lose. Newer CPython patch releases keep their body as one raw string, which must be
+# re-parsed as markup; older ones build a real tree, which only needs unwrapping
+# (re-parsing its decoded text would turn escaped ``&lt;b&gt;`` into a tag).
+# (``<noscript>`` is *not* raw-text — bs4 already parses its children into a real
+# tree, so unwrapping it via ``strings`` would flatten that tree and drop its links.)
+def _parser_keeps_raw(tag_name: str) -> bool:
+    probe = BeautifulSoup(f"<{tag_name}><b></b></{tag_name}>", "html.parser")
+    return probe.find("b") is None
+
+
+_RAW_TEXT_FALLBACKS = {name: _parser_keeps_raw(name) for name in ("noframes", "noembed")}
+
+
+# A fallback often carries its own document wrappers — ``<noframes><body>…</body>
+# </noframes>`` is the classic frameset idiom. Left in place, that nested ``<body>`` is
+# the one markitdown converts, silently dropping everything outside the fallback.
+_DOCUMENT_WRAPPERS = ("html", "head", "body")
+
+
+def _flatten_wrappers(fragment) -> None:
+    for wrapper in fragment.find_all(_DOCUMENT_WRAPPERS):
+        wrapper.unwrap()
 
 
 def _unwrap_fallbacks(soup: BeautifulSoup) -> None:
-    for tag_name in _RAW_TEXT_FALLBACKS:
+    for tag_name, kept_raw in _RAW_TEXT_FALLBACKS.items():
         for tag in soup.find_all(tag_name):
+            if not kept_raw:
+                _flatten_wrappers(tag)
+                tag.unwrap()
+                continue
             # ``strings`` yields the raw (unescaped) text; ``decode_contents`` would
             # re-escape it back to the &lt;body&gt; dump we're trying to avoid.
-            inner = "".join(tag.strings)
-            tag.replace_with(BeautifulSoup(inner, "html.parser"))
+            parsed = BeautifulSoup("".join(tag.strings), "html.parser")
+            _flatten_wrappers(parsed)
+            tag.replace_with(parsed)
 
 
 def rewrite_urls(html: str, base_url: str, served_ts: str) -> str:
-    """Return ``html`` with every URL attribute pointed at the archived copy."""
+    """Return ``html`` prepared for conversion: ``<noframes>``/``<noembed>`` fallbacks
+    unwrapped, ``<title>`` dropped, and every URL attribute pointed at the archived copy.
+    """
     soup = BeautifulSoup(html, "html.parser")
     base_url = _effective_base(html, base_url)
     _unwrap_fallbacks(soup)  # first, so links revealed inside get rewritten too
+    # The frontmatter already carries the title (via ``head_meta``); a page with no
+    # ``<body>`` — a frameset — would otherwise convert it as stray body text.
+    for title in soup.find_all("title"):
+        title.decompose()
     for tag_name, attrs in URL_ATTRS.items():
         for tag in soup.find_all(tag_name):
             for attr in attrs:

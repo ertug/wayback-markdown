@@ -1,5 +1,8 @@
 # wayback-markdown
 
+[![tests](https://github.com/ertug/wayback-markdown/actions/workflows/tests.yml/badge.svg)](https://github.com/ertug/wayback-markdown/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Let your AI agents browse the [Wayback Machine](https://web.archive.org/) in clean Markdown — an MCP server and CLI.
 
 It fetches an [Internet Archive](https://archive.org/) snapshot, converts it
@@ -34,7 +37,7 @@ context.
   tags markitdown drops.
 - **Frame-aware** — the frontmatter lists each `<frame>` target as a ready `get` input
   (including ones written at runtime by `document.write`).
-- **Fallback-aware** — re-parses `<noframes>`/`<noscript>` bodies as markup, so a page whose
+- **Fallback-aware** — re-parses `<noframes>`/`<noembed>` bodies as markup, so a page whose
   real content hides in one converts properly instead of dumping unparsed tags.
 - **Charset-aware** — decodes each capture by its declared charset (HTTP `Content-Type`
   header first, then `<meta charset>`/BOM, sniffing only as a fallback), so legacy
