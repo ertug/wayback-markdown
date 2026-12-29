@@ -29,10 +29,11 @@ DEFAULT_OFFSET = 0
 class Resolved(NamedTuple):
     """Everything ``get``/``links`` need after locating and fetching a capture."""
 
-    orig: str
+    orig: str  # the URL the user asked for (frontmatter's requested-url)
     requested_display: Optional[str]  # bare digits, compares against served_ts; None => latest
     fetched: Fetched
     served_ts: str
+    base_url: str  # original URL of the capture actually served; links resolve against it
 
 
 def _resolve_and_fetch(url: str, at: Optional[str]) -> Resolved:
@@ -52,7 +53,11 @@ def _resolve_and_fetch(url: str, at: Optional[str]) -> Resolved:
         raise WaybackError(
             f"could not read the served capture timestamp from {fetched.url}"
         )
-    return Resolved(orig, requested_display, fetched, served_ts)
+    # A crawl-time redirect lands on a capture of a different original URL than the
+    # one requested; the served page's relative links belong to that final URL, not
+    # the pre-redirect one, so it (not ``orig``) is the base for resolving them.
+    base_url, _ = parse_target(fetched.url)
+    return Resolved(orig, requested_display, fetched, served_ts, base_url)
 
 
 def render_list(
@@ -124,10 +129,10 @@ def render_get(
     page_meta: dict = {}
     kind = convert.classify(fetched.mimetype, fetched.url)
     if kind is convert.Kind.HTML:
-        rewritten = links.rewrite_urls(fetched.text, r.orig, r.served_ts)
+        rewritten = links.rewrite_urls(fetched.text, r.base_url, r.served_ts)
         markdown = convert.html_to_markdown(rewritten)
-        frames = links.frame_sources(fetched.text, r.orig, r.served_ts)
-        refresh = links.meta_refresh(fetched.text, r.orig, r.served_ts)
+        frames = links.frame_sources(fetched.text, r.base_url, r.served_ts)
+        refresh = links.meta_refresh(fetched.text, r.base_url, r.served_ts)
         page_meta = links.head_meta(fetched.text)
     elif kind is convert.Kind.TEXT:
         markdown = fetched.text
@@ -187,7 +192,7 @@ def render_links(
 
     found = links.extract(
         fetched.text,
-        r.orig,
+        r.base_url,
         r.served_ts,
         internal_only=internal_only,
         limit=limit,
