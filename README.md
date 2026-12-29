@@ -164,3 +164,7 @@ wayback-markdown get 'https://jwst.nasa.gov/resources/SPIE20128442-89RKeski-Kuha
 
 - `$WAYBACK_MARKDOWN_CACHE` (env var) — cache location (default `/tmp/wayback-markdown-cache` on Linux).
 - `uv sync` once, then `uv run pytest` — offline unit tests, no network.
+
+## License
+
+[MIT](LICENSE)
