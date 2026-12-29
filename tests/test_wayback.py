@@ -6,7 +6,7 @@ import pytest
 from bs4 import BeautifulSoup
 from bs4.element import NavigableString
 
-from wayback_markdown import cache, convert, links, output, wayback
+from wayback_markdown import cache, convert, links, output, render, wayback
 from wayback_markdown.cache import Fetched
 from wayback_markdown.input import parse_target
 from wayback_markdown.wayback import NoSnapshotError, WaybackError
@@ -324,6 +324,70 @@ def test_meta_refresh_ignores_plain_reload():
     # A refresh with no url= is a timed reload, not a redirect.
     assert links.meta_refresh('<meta http-equiv="refresh" content="5">', "http://x/", "1") is None
     assert links.meta_refresh("<p>no meta here</p>", "http://x/", "1") is None
+
+
+# --- redirect-aware link resolution -----------------------------------------
+
+
+def _redirected_fetch(monkeypatch, html):
+    """Stub fetch_raw: example.com/old/ was a crawl-time redirect to other.example/new/."""
+
+    def fake_fetch_raw(orig_url, timestamp):
+        return Fetched(
+            url="https://web.archive.org/web/20100101120000/https://other.example/new/page.html",
+            status=200,
+            mimetype="text/html",
+            content=html.encode(),
+            redirect_history=[
+                "https://web.archive.org/web/2010id_/https://example.com/old/page.html"
+            ],
+        )
+
+    monkeypatch.setattr(wayback, "fetch_raw", fake_fetch_raw)
+
+
+def test_get_resolves_relative_urls_against_redirect_target(monkeypatch):
+    # The served page lives at other.example/new/, so its relative link, image,
+    # frame, and meta-refresh targets belong there — not under the pre-redirect
+    # example.com/old/ the user asked for.
+    html = (
+        '<a href="next.html">next</a><img src="pic.png">'
+        '<frameset><frame src="nav.html"></frameset>'
+        '<meta http-equiv="refresh" content="0; url=landing.html">'
+    )
+    _redirected_fetch(monkeypatch, html)
+    out = render.render_get(
+        "https://example.com/old/page.html",
+        at="2010",
+        max_chars=20000,
+        offset=0,
+        no_frontmatter=False,
+    )
+    base = "https://web.archive.org/web/20100101120000/https://other.example/new/"
+    for name in ("next.html", "pic.png", "nav.html", "landing.html"):
+        assert base + name in out
+    assert "example.com/old/next.html" not in out
+    # ...while the frontmatter still reports what was actually requested.
+    assert "requested-url: https://example.com/old/page.html" in out
+
+
+def test_links_internal_only_uses_redirect_target_host(monkeypatch):
+    html = (
+        '<a href="next.html">next</a>'
+        '<a href="https://example.com/old/other.html">pre-redirect host</a>'
+        '<a href="https://other.example/new/more.html">same host</a>'
+    )
+    _redirected_fetch(monkeypatch, html)
+    out = render.render_links(
+        "https://example.com/old/page.html",
+        at="2010",
+        limit=100,
+        internal_only=True,
+        as_json=False,
+    )
+    assert "other.example/new/next.html" in out
+    assert "other.example/new/more.html" in out
+    assert "example.com/old/other.html" not in out
 
 
 # --- content type routing ---------------------------------------------------
